@@ -1,0 +1,185 @@
+--==================================================
+-- Rayfield UI
+--==================================================
+local Rayfield = loadstring(game:HttpGet("https://raw.githubusercontent.com/shlexware/Rayfield/main/source"))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "FireworkSparkler Controller",
+    LoadingTitle = "FireworkSparkler",
+    LoadingSubtitle = "Rayfield UI",
+    ConfigurationSaving = {
+        Enabled = false
+    }
+})
+
+local MainTab = Window:CreateTab("Main", 4483362458)
+local Section = MainTab:CreateSection("Wing Settings")
+
+--==================================================
+-- Services
+--==================================================
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+local Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+local Torso = Character:WaitForChild("Torso", 5) or Character:WaitForChild("UpperTorso")
+
+--==================================================
+-- Variables
+--==================================================
+local speed = 2
+local angle = 30
+local wingL = 5
+local MAX_WING = 50
+
+local offsets = {
+    [1] = CFrame.new(-4, 0, 1),
+    [2] = CFrame.new(4, 0, 1)
+}
+
+--==================================================
+-- UI Controls
+--==================================================
+MainTab:CreateSlider({
+    Name = "羽の本数",
+    Range = {1, MAX_WING},
+    Increment = 1,
+    CurrentValue = wingL,
+    Callback = function(Value)
+        wingL = Value
+        Rayfield:Notify({
+            Title = "更新",
+            Content = "羽の本数を変更しました（再実行推奨）",
+            Duration = 3
+        })
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "羽ばたき角度",
+    Range = {0, 90},
+    Increment = 1,
+    CurrentValue = angle,
+    Callback = function(Value)
+        angle = Value
+    end
+})
+
+MainTab:CreateSlider({
+    Name = "速度",
+    Range = {0, 10},
+    Increment = 0.1,
+    CurrentValue = speed,
+    Callback = function(Value)
+        speed = Value
+    end
+})
+
+--==================================================
+-- Utility
+--==================================================
+local function CP()
+    local p = Instance.new("Part")
+    p.Size = Vector3.new(1,1,1)
+    p.Anchored = true
+    p.CanCollide = false
+    p.Transparency = 1
+    p.Parent = workspace
+    return p
+end
+
+local function CBM(part)
+    local BP = Instance.new("BodyPosition")
+    BP.MaxForce = Vector3.new(1,1,1) * 1e9
+    BP.P = 15000
+    BP.D = 200
+    BP.Position = part.Position
+    BP.Parent = part
+
+    local BG = Instance.new("BodyGyro")
+    BG.MaxTorque = Vector3.new(1,1,1) * 1e9
+    BG.P = 15000
+    BG.D = 200
+    BG.CFrame = part.CFrame
+    BG.Parent = part
+
+    return BG, BP
+end
+
+--==================================================
+-- Sparkler Search (plot対応)
+--==================================================
+local Sparklers = {}
+
+for _, d in ipairs(workspace:GetDescendants()) do
+    if d:IsA("Model") and d.Name == "FireworkSparkler" then
+        table.insert(Sparklers, d)
+    end
+end
+
+--==================================================
+-- Wing Build
+--==================================================
+local Wings = {}
+
+for i = 1, 2 do
+    Wings[i] = {
+        Handle = CP(),
+        Segments = {},
+        Sync = {}
+    }
+
+    for _ = 1, wingL do
+        table.insert(Wings[i].Segments, {Part = CP()})
+    end
+end
+
+--==================================================
+-- Bind Sparkler
+--==================================================
+for i, model in ipairs(Sparklers) do
+    local side = (i % 2 == 1) and 1 or 2
+    local part = model:FindFirstChildWhichIsA("BasePart")
+    if part then
+        for _, c in ipairs(model:GetChildren()) do
+            if c:IsA("BasePart") then
+                c.CanCollide = false
+            end
+        end
+
+        local BG, BP = CBM(part)
+        table.insert(Wings[side].Sync, {
+            Part = part,
+            BG = BG,
+            BP = BP
+        })
+    end
+end
+
+--==================================================
+-- Animate
+--==================================================
+local t = 0
+RunService.RenderStepped:Connect(function(dt)
+    t += dt * speed
+
+    for i, wing in ipairs(Wings) do
+        local dir = (i == 1) and 1 or -1
+        local flap = math.sin(t) * math.rad(angle) * dir
+        local rot = CFrame.Angles(0, 0, flap)
+
+        wing.Handle.CFrame = Torso.CFrame * offsets[i] * rot
+
+        for idx, seg in ipairs(wing.Segments) do
+            local prev = (idx == 1) and wing.Handle.CFrame or wing.Segments[idx-1].Part.CFrame
+            seg.Part.CFrame = seg.Part.CFrame:Lerp(prev * CFrame.new(0, 0, 0.5), 0.5)
+
+            local sync = wing.Sync[idx]
+            if sync then
+                sync.BP.Position = seg.Part.Position
+                sync.BG.CFrame = seg.Part.CFrame
+            end
+        end
+    end
+end)
